@@ -1,0 +1,57 @@
+# Feedback-Driven RAG for Enterprise Text-to-SQL — central configuration
+# Every tunable parameter referenced in the Research Methodology chapter lives here.
+
+paths:
+  bird_root: "data/raw/bird"                # expects the official BIRD-Bench download here
+  processed_schema_dir: "data/processed/schema"
+  faiss_index_dir: "data/embeddings"
+  results_dir: "results"
+
+databases:
+  # The three enterprise-oriented BIRD databases selected in Section 3.2
+  selected:
+    - name: financial
+      domain: banking
+    - name: debit_card_specializing
+      domain: retail
+    - name: thrombosis_prediction
+      domain: healthcare
+
+embedding:
+  model_name: "BAAI/bge-m3"                # loaded via sentence-transformers (dense vectors, 8,192-token context)
+  use_fp16: false
+  normalize: true                           # L2-normalise for cosine similarity via inner product
+
+retrieval:
+  index_type: "IndexFlatIP"                 # exact inner-product search (Section 3.6)
+  top_k: 2                                  # initial K (kept below table count of every selected DB)
+  k_increment: 1                            # K grows by this much on each feedback iteration
+
+linking:
+  alpha: 0.7                                # weight on SemanticScore vs LexicalScore (Section 3.9)
+  tau: 0.5                                  # LinkScore threshold below which elements are dropped
+
+generation:
+  llm_model: "gpt-4o-mini"
+  temperature: 0.0
+  max_output_tokens: 800
+  num_few_shot_examples: 3                  # cross-domain, similarity-selected from BIRD train.json (Section 3.10); 0 = zero-shot ablation
+  few_shot_train_file: "train.json"         # relative to paths.bird_root
+
+execution:
+  timeout_seconds: 30
+
+feedback_loop:
+  max_iterations: 3                         # hard stopping criterion (Sections 3.13 / 6.1)
+
+evaluation:
+  difficulty_levels: ["simple", "moderate", "challenging"]
+  metrics:
+    retrieval: ["recall_at_k", "precision_at_k"]
+    sql: ["execution_accuracy", "valid_efficiency_score"]
+    iteration: ["convergence_rate", "query_reformulation_effectiveness"]
+
+baselines:
+  - name: RASL
+  - name: AutoLink
+  - name: bozdemir_bilgin_2026

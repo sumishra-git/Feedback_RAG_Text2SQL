@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+.env
+.venv/
+venv/
+
+# Data — BIRD databases and derived artefacts are large / not for version control
+data/raw/*
+data/processed/*
+data/embeddings/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+!data/embeddings/.gitkeep
+
+# Results
+results/
+*.log
+.ipynb_checkpoints/
+.DS_Store

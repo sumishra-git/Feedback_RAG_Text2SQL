@@ -1,0 +1,13 @@
+pandas>=2.2
+numpy>=1.26
+sentence-transformers>=3.0   # loads BAAI BGE-M3 (dense embeddings)
+faiss-cpu>=1.8.0
+rapidfuzz>=3.9               # lexical/edit-distance similarity for Schema Linker
+openai>=1.30                 # gpt-4o-mini API client
+scikit-learn>=1.5
+matplotlib>=3.9
+pyyaml>=6.0
+python-dotenv>=1.0
+tqdm>=4.66
+pytest>=8.2
+sqlglot>=25.0                # gold SQL -> referenced tables (Recall@K / Precision@K labels)
