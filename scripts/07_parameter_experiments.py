@@ -17,7 +17,7 @@ No LLM calls are made for E1–E3. E4 requires prior single-pass runs produced b
 Models must already be in the local Hugging Face cache.
 
 Usage:
-    python scripts/09_parameter_experiments.py
+    python scripts/07_parameter_experiments.py
 Outputs: results/experiments/{parameter_experiments.json, fig_exp_*.png, temperature_experiment.json}
 """
 from __future__ import annotations
