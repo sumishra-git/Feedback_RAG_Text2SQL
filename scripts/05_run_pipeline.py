@@ -37,6 +37,10 @@ def main() -> None:
     parser.add_argument("--out", default="pipeline_runs.jsonl", help="Output filename under results/.")
     parser.add_argument("--no-retrieval-feedback", action="store_true",
                         help="Generation-only refinement ablation: retry with error note, retrieval fixed.")
+    parser.add_argument("--temperature", type=float, default=settings.temperature,
+                        help="LLM sampling temperature (temperature experiment).")
+    parser.add_argument("--max-iterations", type=int, default=settings.max_iterations,
+                        help="Iteration budget (1 = single-pass RAG).")
     args = parser.parse_args()
 
     db_names = [d["name"] for d in settings.selected_databases]
@@ -66,6 +70,8 @@ def main() -> None:
                 faiss_index=indexes[q.db_id],
                 few_shot_examples=[e.as_prompt_pair() for e in few_shot],
                 retrieval_feedback=not args.no_retrieval_feedback,
+                max_iterations=args.max_iterations,
+                temperature=args.temperature,
             )
 
             result = pipeline.run(
@@ -80,6 +86,7 @@ def main() -> None:
                 "final_sql": result.final_sql,
                 "succeeded": result.succeeded,
                 "num_iterations": result.num_iterations,
+                "temperature": args.temperature,
                 "few_shot_examples": [{"db_id": e.db_id, "question": e.question} for e in few_shot],
                 "iterations": [
                     {

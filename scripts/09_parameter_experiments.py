@@ -8,16 +8,23 @@ E2  Schema Linker alpha x tau grid on the first-iteration retrieved tables of
     the final run -> elements kept, tables removed, gold tables removed,
     gold-column coverage.
 E3  Iteration budget (1, 2, 3) for each run, from the logged SQL -> EX.
+E4  Sampling temperature (0.0, 0.3, 0.7) for single-pass runs -> EX, executable
+    rate, per-database EX, identical-SQL share, McNemar vs T = 0.0.
 
-No LLM calls are made. Models must already be in the local Hugging Face cache.
+No LLM calls are made for E1–E3. E4 requires prior single-pass runs produced by
+    python scripts/05_run_pipeline.py --max-iterations 1 --temperature T --out temp_T{T}_single.jsonl
+
+Models must already be in the local Hugging Face cache.
 
 Usage:
     python scripts/09_parameter_experiments.py
-Outputs: results/experiments/{parameter_experiments.json, fig_exp_*.png}
+Outputs: results/experiments/{parameter_experiments.json, fig_exp_*.png, temperature_experiment.json}
 """
 from __future__ import annotations
 
+import argparse
 import json
+import math
 import os
 import sqlite3
 import statistics
@@ -44,6 +51,8 @@ from src.config import settings
 from src.data.bird_loader import BirdLoader
 from src.data.schema_extractor import TableSchema
 from src.evaluation.retrieval_metrics import gold_tables_from_sql, recall_at_k
+from src.evaluation.sql_metrics import _results_match, timed_execute
+from src.execution.execution_engine import ExecutionEngine
 from src.retrieval.faiss_index import FaissSchemaIndex
 
 OUT_DIR = settings.results_dir / "experiments"
@@ -215,6 +224,68 @@ def experiment_iteration_budget(loader: BirdLoader, questions_by_id, runs_dir: P
     return out
 
 
+def mcnemar_exact(a: list[bool], b: list[bool]) -> dict:
+    only_a = sum(1 for x, y in zip(a, b) if x and not y)
+    only_b = sum(1 for x, y in zip(a, b) if y and not x)
+    n = only_a + only_b
+    if n == 0:
+        return {"only_first_correct": 0, "only_second_correct": 0, "p_value": 1.0}
+    tail = sum(math.comb(n, i) for i in range(0, min(only_a, only_b) + 1)) / 2 ** n
+    return {"only_first_correct": only_a, "only_second_correct": only_b, "p_value": min(1.0, 2 * tail)}
+
+
+def experiment_temperature(loader: BirdLoader, engine: ExecutionEngine) -> dict:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--temperatures", nargs="+", default=["0.0", "0.3", "0.7"])
+    args, _ = parser.parse_known_args()
+
+    gold_cache: dict[int, list[tuple] | None] = {}
+    runs: dict[str, list[dict]] = {}
+    for t in args.temperatures:
+        path = settings.results_dir / f"temp_T{t}_single.jsonl"
+        if not path.exists():
+            print(f"[E4] Skipping T={t}: {path} not found (run 05_run_pipeline.py --max-iterations 1 --temperature {t} first)")
+            continue
+        records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        for r in records:
+            db_path = loader.database_path(r["db_id"])
+            if r["question_id"] not in gold_cache:
+                gold_cache[r["question_id"]] = timed_execute(engine, db_path, r["gold_sql"])[0]
+            pred = timed_execute(engine, db_path, r["final_sql"])[0] if r["final_sql"] else None
+            r["correct"] = _results_match(gold_cache[r["question_id"]], pred)
+        runs[t] = sorted(records, key=lambda r: r["question_id"])
+
+    if not runs:
+        print("[E4] No temperature runs found; skipping E4")
+        return {}
+
+    base_t = list(runs.keys())[0]
+    base = runs[base_t]
+    results: dict[str, dict] = {}
+    for t, records in runs.items():
+        n = len(records)
+        correct = [r["correct"] for r in records]
+        results[t] = {
+            "n": n,
+            "EX": sum(correct) / n,
+            "executable_rate": sum(1 for r in records if r["iterations"][0]["execution_success"]) / n,
+            "by_database": {
+                db: sum(r["correct"] for r in records if r["db_id"] == db)
+                / max(1, sum(1 for r in records if r["db_id"] == db))
+                for db in [d["name"] for d in settings.selected_databases]
+            },
+            "identical_sql_to_base": sum(
+                1 for r, b in zip(records, base) if (r["final_sql"] or "").strip() == (b["final_sql"] or "").strip()
+            ) / n,
+            "mcnemar_vs_base": mcnemar_exact(correct, [b["correct"] for b in base]) if t != base_t else None,
+        }
+        print(f"[E4] T={t}: EX={results[t]['EX']:.4f} executable={results[t]['executable_rate']:.4f} "
+              f"identical_sql_to_T{base_t}={results[t]['identical_sql_to_base']:.3f} "
+              f"by_db={ {k: round(v, 4) for k, v in results[t]['by_database'].items()} } "
+              f"mcnemar={results[t]['mcnemar_vs_base']}")
+    return results
+
+
 def plot(e1: dict, e2: dict, e3: dict) -> None:
     fig, ax = plt.subplots(figsize=(9, 4.2))
     variants = ["full|question", "no_samples|question", "names_only|question", "full|question+evidence"]
@@ -274,8 +345,13 @@ def main() -> None:
     e2 = experiment_linker(questions_by_id, tables_by_db, settings.results_dir)
     e3 = experiment_iteration_budget(loader, questions_by_id, settings.results_dir)
 
+    engine = ExecutionEngine()
+    e4 = experiment_temperature(loader, engine)
+
     with open(OUT_DIR / "parameter_experiments.json", "w", encoding="utf-8") as f:
-        json.dump({"embedding": e1, "linker_grid": e2, "iteration_budget": e3}, f, indent=2, default=str)
+        json.dump({"embedding": e1, "linker_grid": e2, "iteration_budget": e3, "temperature": e4}, f, indent=2, default=str)
+    if e4:
+        (OUT_DIR / "temperature_experiment.json").write_text(json.dumps(e4, indent=2), encoding="utf-8")
     plot(e1, e2, e3)
     print(f"Wrote {OUT_DIR}")
 

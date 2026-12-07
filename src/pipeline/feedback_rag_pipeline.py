@@ -60,6 +60,7 @@ class FeedbackRagPipeline:
         max_iterations: int | None = None,
         k_increment: int | None = None,
         retrieval_feedback: bool = True,
+        temperature: float | None = None,
     ):
         self.db_path = db_path
         self.retrieval_feedback = retrieval_feedback
@@ -69,7 +70,7 @@ class FeedbackRagPipeline:
         )
         self.k_increment = k_increment if k_increment is not None else settings.k_increment
         self.schema_linker = SchemaLinker(alpha=settings.alpha, tau=settings.tau)
-        self.sql_generator = SqlGenerator()
+        self.sql_generator = SqlGenerator(temperature=temperature)
         self.execution_engine = ExecutionEngine()
         self.feedback_controller = FeedbackController(
             max_iterations=max_iterations or settings.max_iterations
